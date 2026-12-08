@@ -1,75 +1,71 @@
-# Aurum Chess — Game Cờ Vua 2D (Java Swing)
+# Game Cờ Vua Quốc Tế (Java OOP)
 
-**Aurum Chess** là game cờ vua 2 người chơi trên cùng một máy, được viết hoàn toàn bằng **Java 17 (Swing / Graphics2D)** và không phụ thuộc bất kỳ thư viện ngoài nào. Quân cờ, bàn cờ và hiệu ứng âm thanh đều được dựng trực tiếp bằng code nên có thể tải về và chạy ngay.
+Dự án bài tập môn Lập trình Hướng đối tượng (OOP) xây dựng trò chơi Cờ Vua bằng **Java 21** và **Java Swing** thuần (không sử dụng thư viện ngoài).
 
-| Chọn quân & gợi ý | Ăn quân | Chiếu |
-|---|---|---|
-| ![](docs/screenshots/01-select.png) | ![](docs/screenshots/02-capture.png) | ![](docs/screenshots/03-check.png) |
-| **Phong cấp** | **Chiếu hết** | **Nhập thành** |
-| ![](docs/screenshots/04-promotion.png) | ![](docs/screenshots/05-checkmate.png) | ![](docs/screenshots/06-castling.png) |
+## Tính năng chính
+- **Giao diện Tiếng Việt** trực quan trên 1 cửa sổ: vẽ bàn cờ & quân cờ bằng `Graphics2D`, **hiệu ứng quân cờ di chuyển mượt mà** (hỗ trợ cả click chọn ô lẫn kéo-thả chuột), gợi ý nước đi hợp lệ, cảnh báo đỏ khi Vua bị chiếu, bảng lịch sử nước đi và nút **Đi lại (Undo)**.
+- **2 chế độ chơi**:
+  - **Chơi 2 Người**: Luân phiên đi quân trên cùng một máy.
+  - **Đấu với Máy (AI Local)**: Người chơi cầm quân Trắng, Máy cầm quân Đen sử dụng thuật toán tham lam ưu tiên ăn quân giá trị cao nhất.
+- **Luật cờ vua**:
+  - Di chuyển chuẩn 6 loại quân (`King`, `Queen`, `Rook`, `Bishop`, `Knight`, `Pawn`), chặn các nước đi tự làm Vua bị chiếu.
+  - Phát hiện **Chiếu**, **Chiếu hết (Checkmate)** và **Hòa cờ hết nước đi (Stalemate)**.
+  - Hỗ trợ **Nhập thành** (cánh Vua & cánh Hậu) và **Phong cấp Tốt** (chọn Hậu, Xe, Tượng, Mã).
 
-## Tính năng nổi bật
-
-- **Đầy đủ luật cờ vua chuẩn:** Nhập thành, bắt tốt qua đường (en passant), phong cấp, chiếu, chiếu hết và các trường hợp hòa cờ (hết nước đi, lặp thế cờ 3 lần, luật 50 nước, không đủ quân chiếu hết).
-- **Trực quan & mượt mà:** Gợi ý nước đi hợp lệ, lịch sử nước đi chuẩn ký hiệu SAN, hiệu ứng chuyển động 60 FPS, âm thanh sống động và 4 giao diện (theme) bàn cờ.
-- **Tiện ích đầy đủ:** Hỗ trợ đi lại (**Undo**), lật bàn cờ, bật/tắt âm thanh, chơi ván mới hoặc khởi động lại nhanh.
-
----
-
-
-## Hướng dẫn sử dụng
-
-| Thao tác | Cách thực hiện |
-|---|---|
-| **Đi quân** | Click chọn quân cờ rồi click vào ô đích, hoặc **kéo - thả** quân cờ |
-| **Bỏ chọn quân** | Click lại quân đang chọn, click chuột phải hoặc nhấn `Esc` |
-| **Phong cấp** | Đưa Tốt đến hàng cuối bàn cờ và chọn quân muốn phong trong bảng hiện ra |
-| **Đi lại (Undo)** | Nhấn nút **Undo**, tổ hợp `Ctrl + Z` hoặc phím mũi tên `←` |
-| **Ván mới** | Nhấn nút **New Game** hoặc `Ctrl + N` (đặt tên người chơi, đổi màu bàn cờ...) |
-| **Chơi lại từ đầu** | Nhấn nút **Restart** hoặc `Ctrl + R` |
-| **Lật bàn cờ** | Nhấn phím `F` |
-| **Bật / Tắt âm thanh** | Nhấn phím `M` |
-
----
-
-## Cấu trúc thư mục chính
-
+## Cấu trúc thư mục
 ```text
-├── src/          Mã nguồn chính (main, model, logic, controller, ui, graphics, animation, audio)
-├── test/         Bộ test tự động kiểm tra luật cờ
-├── resources/    Thư mục chứa ảnh/âm thanh tùy chỉnh (tùy chọn)
-├── docs/         Ảnh chụp màn hình và sơ đồ UML thiết kế hệ thống
-├── run.bat/.sh   Script biên dịch và chạy nhanh game
-└── test.bat/.sh  Script chạy kiểm thử
+src/
+└── chess/
+    ├── Main.java                     # Điểm khởi chạy chương trình
+    ├── model/                        # Xử lý dữ liệu, luật cờ và AI (OOP)
+    │   ├── piece/                    # Phân cấp Quân cờ (Kế thừa & Đa hình)
+    │   │   ├── Piece.java            # Lớp trừu tượng quân cờ
+    │   │   ├── PieceColor.java, PieceType.java
+    │   │   └── King.java, Queen.java, Rook.java, Bishop.java, Knight.java, Pawn.java
+    │   ├── board/                    # Bàn cờ & Nước đi
+    │   │   ├── Board.java            # Bàn cờ 8x8 và kiểm tra luật hợp lệ
+    │   │   └── Move.java             # Thông tin một nước đi
+    │   ├── game/                     # Trạng thái ván đấu & lịch sử
+    │   │   ├── Game.java             # Quản lý lượt đi, lịch sử và Đi lại (Undo)
+    │   │   └── GameState.java
+    │   └── ai/                       # Trí tuệ nhân tạo
+    │       └── SimpleAI.java         # AI tham lam đơn giản
+    └── ui/                           # Giao diện người dùng Java Swing
+        ├── ChessFrame.java           # Cửa sổ chính và điều phối trận đấu
+        ├── SidebarPanel.java         # Bảng trạng thái, lịch sử và nút điều khiển
+        ├── BoardPanel.java           # Bàn cờ tương tác chuột (Click & Kéo-thả)
+        ├── BoardTheme.java           # Hằng số màu sắc, kích thước, font & tọa độ
+        ├── BoardRenderer.java        # Vẽ Graphics2D bàn cờ, gợi ý và quân cờ
+        └── PieceAnimator.java        # Quản lý Timer hiệu ứng di chuyển quân cờ
 ```
 
-## Yêu cầu hệ thống
+## Hướng dẫn chạy và biên dịch
 
-- **Java JDK 17** trở lên.
+Yêu cầu: **Java (JRE hoặc JDK) 17 trở lên** (đã kiểm thử trên **JDK 21**).
 
----
+### Cách 1: Chạy trực tiếp file `ChessGame.jar` (Khuyên dùng)
 
-## Cách cài đặt & chạy game
+Nếu chỉ muốn mở trò chơi mà không cần biên dịch mã nguồn:
+- **Click đúp** trực tiếp vào file `ChessGame.jar` tại thư mục gốc dự án; **hoặc**
+- Mở Terminal / PowerShell tại thư mục chứa file `ChessGame.jar` và chạy:
 
-### Cách 1: Chạy trực tiếp (không cần IDE)
+```powershell
+java -jar ChessGame.jar
+```
 
-Mở terminal / Command Prompt tại thư mục gốc của project:
+### Cách 2: Tự biên dịch từ mã nguồn và đóng gói `.jar`
 
-- **Windows:**
-  ```bat
-  run.bat
-  ```
-- **macOS / Linux:**
-  ```bash
-  ./run.sh
-  ```
+> **Lưu ý:** Phải mở Terminal / PowerShell tại **thư mục gốc dự án** (thư mục chứa `src/`), không chạy `javac` trực tiếp bên trong `src/chess/`.
 
-*(Để chạy bộ kiểm thử tự động: dùng `test.bat` trên Windows hoặc `./test.sh` trên macOS/Linux).*
+```powershell
+# 1. Biên dịch mã nguồn ra thư mục out (tương thích Java 17+)
+javac --release 17 -encoding UTF-8 -d out -sourcepath src src/chess/Main.java
 
-### Cách 2: Chạy bằng IntelliJ IDEA
+# 2. Chạy trò chơi từ thư mục out
+java -cp out chess.Main
 
-1. Mở IntelliJ IDEA → chọn **File → Open...** và trỏ tới thư mục project.
-2. Đảm bảo Project SDK đang chọn **JDK 17+**.
-3. Chọn cấu hình **Aurum Chess** ở góc trên bên phải (hoặc mở `src/main/Main.java`) và nhấn **Run (▶)**.
-
----
+# 3. Đóng gói thành file ChessGame.jar độc lập để chia sẻ cho người khác
+jar cfe ChessGame.jar chess.Main -C out .
+# (Trên Windows nếu chưa thêm thư mục JDK\bin vào PATH, dùng lệnh tương đương sau):
+java -m jdk.jartool/sun.tools.jar.Main cfe ChessGame.jar chess.Main -C out .
+```
