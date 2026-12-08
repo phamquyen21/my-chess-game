@@ -44,9 +44,9 @@ public class BoardPanel extends JPanel {
     private static final Color LEGAL_CAPTURE_COLOR = new Color(210, 50, 45, 185);
 
     private static final Color WHITE_PIECE_FILL = new Color(255, 252, 242);
-    private static final Color WHITE_PIECE_OUTLINE = new Color(28, 28, 30);
+    private static final Color WHITE_PIECE_OUTLINE = new Color(128, 128, 130);
     private static final Color BLACK_PIECE_FILL = new Color(36, 36, 40);
-    private static final Color BLACK_PIECE_OUTLINE = new Color(242, 242, 242);
+    private static final Color BLACK_PIECE_OUTLINE = new Color(142, 142, 142);
     private static final Color PIECE_SHADOW = new Color(0, 0, 0, 70);
 
     private final Game game;
