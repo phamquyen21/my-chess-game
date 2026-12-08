@@ -1,121 +1,159 @@
 package chess.ui;
 
-import chess.model.Board;
-import chess.model.Game;
-import chess.model.Move;
-import chess.model.Piece;
-import chess.model.PieceColor;
-import chess.model.PieceType;
+import chess.model.board.Move;
+import chess.model.game.Game;
+import chess.model.piece.Piece;
+import chess.model.piece.PieceType;
 
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
-import java.awt.BasicStroke;
-import java.awt.Color;
+import java.awt.Cursor;
 import java.awt.Dimension;
-import java.awt.Font;
-import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
-import java.awt.Shape;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
-import java.awt.font.FontRenderContext;
-import java.awt.font.GlyphVector;
-import java.awt.geom.AffineTransform;
-import java.awt.geom.Rectangle2D;
 import java.util.Collections;
 import java.util.List;
 import java.util.function.Consumer;
 
 public class BoardPanel extends JPanel {
-    private static final int TILE_SIZE = 74;
-    private static final int MARGIN = 28;
-    private static final int BOARD_PIXELS = TILE_SIZE * Board.SIZE;
-
-    private static final Color BORDER_BG = new Color(54, 43, 34);
-    private static final Color COORD_TEXT_COLOR = new Color(235, 222, 204);
-    private static final Color LIGHT_SQUARE = new Color(240, 217, 181);
-    private static final Color DARK_SQUARE = new Color(181, 136, 99);
-    private static final Color SELECTED_HIGHLIGHT = new Color(246, 246, 105, 195);
-    private static final Color LAST_MOVE_HIGHLIGHT = new Color(205, 210, 106, 140);
-    private static final Color CHECK_HIGHLIGHT = new Color(230, 57, 46, 195);
-    private static final Color LEGAL_DOT_COLOR = new Color(40, 115, 55, 145);
-    private static final Color LEGAL_CAPTURE_COLOR = new Color(210, 50, 45, 185);
-
-    private static final Color WHITE_PIECE_FILL = new Color(255, 252, 242);
-    private static final Color WHITE_PIECE_OUTLINE = new Color(128, 128, 130);
-    private static final Color BLACK_PIECE_FILL = new Color(36, 36, 40);
-    private static final Color BLACK_PIECE_OUTLINE = new Color(142, 142, 142);
-    private static final Color PIECE_SHADOW = new Color(0, 0, 0, 70);
-
     private final Game game;
     private final Consumer<Move> onHumanMove;
-    private final Font pieceFont;
-    private final Font coordFont;
+    private final BoardRenderer renderer;
+    private final PieceAnimator animator;
 
     private int selectedRow = -1;
     private int selectedCol = -1;
+    private int hoverRow = -1;
+    private int hoverCol = -1;
     private List<Move> currentLegalMoves = Collections.emptyList();
+
+    private boolean potentialDrag = false;
+    private boolean dragging = false;
+    private boolean wasAlreadySelected = false;
+    private int pressX = 0;
+    private int pressY = 0;
+    private double dragPixelX = 0;
+    private double dragPixelY = 0;
+    private boolean hasPendingDropOrigin = false;
+    private double pendingDropX = 0;
+    private double pendingDropY = 0;
 
     public BoardPanel(Game game, Consumer<Move> onHumanMove) {
         this.game = game;
         this.onHumanMove = onHumanMove;
-        this.pieceFont = resolveChessFont(52);
-        this.coordFont = new Font("SansSerif", Font.BOLD, 13);
+        this.renderer = new BoardRenderer();
+        this.animator = new PieceAnimator(this::repaint);
 
-        int totalSize = BOARD_PIXELS + MARGIN * 2;
-        setPreferredSize(new Dimension(totalSize, totalSize));
-        setBackground(BORDER_BG);
-
-        addMouseListener(new MouseAdapter() {
-            @Override
-            public void mousePressed(MouseEvent e) {
-                handleMouseClick(e.getX(), e.getY());
-            }
-        });
+        setPreferredSize(new Dimension(BoardTheme.TOTAL_PIXELS, BoardTheme.TOTAL_PIXELS));
+        setBackground(BoardTheme.BORDER_BG);
+        installMouseHandlers();
     }
 
-    private static Font resolveChessFont(int size) {
-        String testSymbols = "\u265A\u265B\u265C\u265D\u265E\u265F";
-        String[] candidates = {"Segoe UI Symbol", "Serif", "SansSerif", "Dialog"};
-        for (String name : candidates) {
-            Font font = new Font(name, Font.PLAIN, size);
-            if (font.canDisplayUpTo(testSymbols) == -1) {
-                return font;
+    private void installMouseHandlers() {
+        MouseAdapter mouseHandler = new MouseAdapter() {
+            @Override
+            public void mousePressed(MouseEvent e) {
+                if (e.getButton() == MouseEvent.BUTTON1) {
+                    handleMousePressed(e.getX(), e.getY());
+                }
             }
-        }
-        return new Font(Font.SERIF, Font.PLAIN, size);
+
+            @Override
+            public void mouseDragged(MouseEvent e) {
+                handleMouseDragged(e.getX(), e.getY());
+            }
+
+            @Override
+            public void mouseReleased(MouseEvent e) {
+                if (e.getButton() == MouseEvent.BUTTON1) {
+                    handleMouseReleased(e.getX(), e.getY());
+                }
+            }
+
+            @Override
+            public void mouseMoved(MouseEvent e) {
+                updateHoverAndCursor(e.getX(), e.getY());
+            }
+
+            @Override
+            public void mouseExited(MouseEvent e) {
+                if (!dragging && (hoverRow != -1 || hoverCol != -1)) {
+                    hoverRow = -1;
+                    hoverCol = -1;
+                    setCursor(Cursor.getDefaultCursor());
+                    repaint();
+                }
+            }
+        };
+
+        addMouseListener(mouseHandler);
+        addMouseMotionListener(mouseHandler);
     }
 
     public void clearSelection() {
         selectedRow = -1;
         selectedCol = -1;
         currentLegalMoves = Collections.emptyList();
+        potentialDrag = false;
+        dragging = false;
+        wasAlreadySelected = false;
         repaint();
     }
 
-    private void handleMouseClick(int x, int y) {
-        if (game.isGameOver() || game.isAITurn()) {
+    public void stopAnimation() {
+        hasPendingDropOrigin = false;
+        potentialDrag = false;
+        dragging = false;
+        setCursor(Cursor.getDefaultCursor());
+        animator.stop();
+    }
+
+    public void animateHumanMove(Move move, Runnable onComplete) {
+        boolean fromDrop = hasPendingDropOrigin;
+        double startX = fromDrop ? pendingDropX : BoardTheme.tileCenterX(move.getFromCol());
+        double startY = fromDrop ? pendingDropY : BoardTheme.tileCenterY(move.getFromRow());
+        hasPendingDropOrigin = false;
+        animator.animateMove(game.getBoard(), move, startX, startY, fromDrop, onComplete);
+    }
+
+    public void animateMove(Move move, Runnable onComplete) {
+        if (move == null) {
+            if (onComplete != null) {
+                onComplete.run();
+            }
             return;
         }
-        if (x < MARGIN || y < MARGIN || x >= MARGIN + BOARD_PIXELS || y >= MARGIN + BOARD_PIXELS) {
+        animator.animateMove(
+                game.getBoard(), move,
+                BoardTheme.tileCenterX(move.getFromCol()),
+                BoardTheme.tileCenterY(move.getFromRow()),
+                false, onComplete
+        );
+    }
+
+    private void handleMousePressed(int x, int y) {
+        if (game.isGameOver() || game.isAITurn() || animator.isAnimating()) {
+            return;
+        }
+        if (!BoardTheme.isInsideBoardPixels(x, y)) {
+            clearSelection();
             return;
         }
 
-        int col = (x - MARGIN) / TILE_SIZE;
-        int row = (y - MARGIN) / TILE_SIZE;
+        int col = BoardTheme.pixelToCol(x);
+        int row = BoardTheme.pixelToRow(y);
 
         if (selectedRow != -1) {
             Move chosenMove = findLegalMoveTo(row, col);
             if (chosenMove != null) {
-                if (chosenMove.isPromotion()) {
-                    PieceType promotedType = askPromotionPiece();
-                    if (promotedType == null) {
-                        return;
-                    }
-                    chosenMove = chosenMove.withPromotionType(promotedType);
+                chosenMove = resolvePromotionIfNeeded(chosenMove);
+                if (chosenMove == null) {
+                    return;
                 }
+                hasPendingDropOrigin = false;
                 clearSelection();
                 onHumanMove.accept(chosenMove);
                 return;
@@ -124,15 +162,107 @@ public class BoardPanel extends JPanel {
 
         Piece clickedPiece = game.getBoard().getPiece(row, col);
         if (clickedPiece != null && clickedPiece.getColor() == game.getCurrentTurn()) {
+            wasAlreadySelected = (selectedRow == row && selectedCol == col);
             selectedRow = row;
             selectedCol = col;
             currentLegalMoves = game.getBoard().getLegalMovesAt(row, col);
+            potentialDrag = true;
+            dragging = false;
+            pressX = x;
+            pressY = y;
+            dragPixelX = x;
+            dragPixelY = y;
         } else {
-            selectedRow = -1;
-            selectedCol = -1;
-            currentLegalMoves = Collections.emptyList();
+            clearSelection();
         }
         repaint();
+    }
+
+    private void handleMouseDragged(int x, int y) {
+        if (!potentialDrag || game.isGameOver() || game.isAITurn() || animator.isAnimating()) {
+            return;
+        }
+        if (!dragging && Math.hypot(x - pressX, y - pressY) >= BoardTheme.DRAG_THRESHOLD_PX) {
+            dragging = true;
+            setCursor(Cursor.getPredefinedCursor(Cursor.MOVE_CURSOR));
+        }
+        if (dragging) {
+            double minCoord = BoardTheme.MARGIN / 2.0;
+            double maxCoord = BoardTheme.MARGIN + BoardTheme.BOARD_PIXELS + BoardTheme.MARGIN / 2.0;
+            dragPixelX = Math.max(minCoord, Math.min(maxCoord, x));
+            dragPixelY = Math.max(minCoord, Math.min(maxCoord, y));
+            hoverCol = BoardTheme.isInsideBoardPixels(x, y) ? BoardTheme.pixelToCol(x) : -1;
+            hoverRow = BoardTheme.isInsideBoardPixels(x, y) ? BoardTheme.pixelToRow(y) : -1;
+            repaint();
+        }
+    }
+
+    private void handleMouseReleased(int x, int y) {
+        if (!potentialDrag) {
+            return;
+        }
+        boolean wasDragging = dragging;
+        potentialDrag = false;
+        dragging = false;
+
+        if (!wasDragging) {
+            if (wasAlreadySelected) {
+                clearSelection();
+            }
+            updateHoverAndCursor(x, y);
+            return;
+        }
+
+        Piece draggedPiece = game.getBoard().getPiece(selectedRow, selectedCol);
+        double dropX = dragPixelX;
+        double dropY = dragPixelY;
+
+        if (BoardTheme.isInsideBoardPixels(x, y)) {
+            Move chosenMove = findLegalMoveTo(BoardTheme.pixelToRow(y), BoardTheme.pixelToCol(x));
+            if (chosenMove != null) {
+                chosenMove = resolvePromotionIfNeeded(chosenMove);
+                if (chosenMove == null) {
+                    animator.animateSnapBack(draggedPiece, selectedRow, selectedCol, dropX, dropY);
+                    updateHoverAndCursor(x, y);
+                    return;
+                }
+                hasPendingDropOrigin = true;
+                pendingDropX = dropX;
+                pendingDropY = dropY;
+                clearSelection();
+                updateHoverAndCursor(x, y);
+                onHumanMove.accept(chosenMove);
+                return;
+            }
+        }
+
+        animator.animateSnapBack(draggedPiece, selectedRow, selectedCol, dropX, dropY);
+        updateHoverAndCursor(x, y);
+    }
+
+    private void updateHoverAndCursor(int x, int y) {
+        if (dragging) {
+            return;
+        }
+        int newRow = -1;
+        int newCol = -1;
+        boolean interactive = false;
+
+        if (!game.isGameOver() && !game.isAITurn() && !animator.isAnimating()
+                && BoardTheme.isInsideBoardPixels(x, y)) {
+            newCol = BoardTheme.pixelToCol(x);
+            newRow = BoardTheme.pixelToRow(y);
+            Piece hoveredPiece = game.getBoard().getPiece(newRow, newCol);
+            interactive = (hoveredPiece != null && hoveredPiece.getColor() == game.getCurrentTurn())
+                    || (selectedRow != -1 && findLegalMoveTo(newRow, newCol) != null);
+        }
+
+        setCursor(interactive ? Cursor.getPredefinedCursor(Cursor.HAND_CURSOR) : Cursor.getDefaultCursor());
+        if (newRow != hoverRow || newCol != hoverCol) {
+            hoverRow = newRow;
+            hoverCol = newCol;
+            repaint();
+        }
     }
 
     private Move findLegalMoveTo(int targetRow, int targetCol) {
@@ -144,7 +274,10 @@ public class BoardPanel extends JPanel {
         return null;
     }
 
-    private PieceType askPromotionPiece() {
+    private Move resolvePromotionIfNeeded(Move move) {
+        if (!move.isPromotion()) {
+            return move;
+        }
         String[] options = {"Hậu (\u265B)", "Xe (\u265C)", "Tượng (\u265D)", "Mã (\u265E)"};
         int choice = JOptionPane.showOptionDialog(
                 this,
@@ -156,14 +289,14 @@ public class BoardPanel extends JPanel {
                 options,
                 options[0]
         );
-
-        return switch (choice) {
+        PieceType chosenType = switch (choice) {
             case 0 -> PieceType.QUEEN;
             case 1 -> PieceType.ROOK;
             case 2 -> PieceType.BISHOP;
             case 3 -> PieceType.KNIGHT;
             default -> null;
         };
+        return chosenType != null ? move.withPromotionType(chosenType) : null;
     }
 
     @Override
@@ -172,135 +305,13 @@ public class BoardPanel extends JPanel {
         Graphics2D g2 = (Graphics2D) g.create();
         g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
         g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+        g2.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
 
-        drawCoordinates(g2);
-        drawSquaresAndHighlights(g2);
-        drawLegalMoveHints(g2);
-        drawPieces(g2);
-
+        renderer.render(
+                g2, game, animator,
+                selectedRow, selectedCol, hoverRow, hoverCol,
+                currentLegalMoves, dragging, dragPixelX, dragPixelY
+        );
         g2.dispose();
-    }
-
-    private void drawCoordinates(Graphics2D g2) {
-        g2.setFont(coordFont);
-        g2.setColor(COORD_TEXT_COLOR);
-        FontMetrics fm = g2.getFontMetrics();
-
-        for (int c = 0; c < Board.SIZE; c++) {
-            String file = String.valueOf((char) ('a' + c));
-            int textWidth = fm.stringWidth(file);
-            int x = MARGIN + c * TILE_SIZE + (TILE_SIZE - textWidth) / 2;
-            g2.drawString(file, x, MARGIN - 8);
-            g2.drawString(file, x, MARGIN + BOARD_PIXELS + fm.getAscent() + 5);
-        }
-
-        for (int r = 0; r < Board.SIZE; r++) {
-            String rank = String.valueOf(8 - r);
-            int textWidth = fm.stringWidth(rank);
-            int y = MARGIN + r * TILE_SIZE + (TILE_SIZE + fm.getAscent() - fm.getDescent()) / 2;
-            g2.drawString(rank, (MARGIN - textWidth) / 2, y);
-            g2.drawString(rank, MARGIN + BOARD_PIXELS + (MARGIN - textWidth) / 2, y);
-        }
-    }
-
-    private void drawSquaresAndHighlights(Graphics2D g2) {
-        Board board = game.getBoard();
-        Move lastMove = game.getLastMove();
-        PieceColor turn = game.getCurrentTurn();
-        int[] checkedKingPos = board.isInCheck(turn) ? board.findKingPosition(turn) : null;
-
-        for (int r = 0; r < Board.SIZE; r++) {
-            for (int c = 0; c < Board.SIZE; c++) {
-                int x = MARGIN + c * TILE_SIZE;
-                int y = MARGIN + r * TILE_SIZE;
-
-                boolean isLight = (r + c) % 2 == 0;
-                g2.setColor(isLight ? LIGHT_SQUARE : DARK_SQUARE);
-                g2.fillRect(x, y, TILE_SIZE, TILE_SIZE);
-
-                if (lastMove != null && ((r == lastMove.getFromRow() && c == lastMove.getFromCol())
-                        || (r == lastMove.getToRow() && c == lastMove.getToCol()))) {
-                    g2.setColor(LAST_MOVE_HIGHLIGHT);
-                    g2.fillRect(x, y, TILE_SIZE, TILE_SIZE);
-                }
-
-                if (checkedKingPos != null && r == checkedKingPos[0] && c == checkedKingPos[1]) {
-                    g2.setColor(CHECK_HIGHLIGHT);
-                    g2.fillRect(x, y, TILE_SIZE, TILE_SIZE);
-                }
-
-                if (r == selectedRow && c == selectedCol) {
-                    g2.setColor(SELECTED_HIGHLIGHT);
-                    g2.fillRect(x, y, TILE_SIZE, TILE_SIZE);
-                }
-            }
-        }
-
-        g2.setColor(new Color(30, 22, 16));
-        g2.setStroke(new BasicStroke(2f));
-        g2.drawRect(MARGIN, MARGIN, BOARD_PIXELS, BOARD_PIXELS);
-    }
-
-    private void drawLegalMoveHints(Graphics2D g2) {
-        for (Move move : currentLegalMoves) {
-            int x = MARGIN + move.getToCol() * TILE_SIZE;
-            int y = MARGIN + move.getToRow() * TILE_SIZE;
-
-            if (move.getCapturedPiece() != null) {
-                g2.setColor(LEGAL_CAPTURE_COLOR);
-                g2.setStroke(new BasicStroke(4f));
-                g2.drawOval(x + 6, y + 6, TILE_SIZE - 12, TILE_SIZE - 12);
-            } else {
-                int dotSize = 20;
-                g2.setColor(LEGAL_DOT_COLOR);
-                g2.fillOval(x + (TILE_SIZE - dotSize) / 2, y + (TILE_SIZE - dotSize) / 2, dotSize, dotSize);
-            }
-        }
-    }
-
-    private void drawPieces(Graphics2D g2) {
-        Board board = game.getBoard();
-        FontRenderContext frc = g2.getFontRenderContext();
-
-        for (int r = 0; r < Board.SIZE; r++) {
-            for (int c = 0; c < Board.SIZE; c++) {
-                Piece piece = board.getPiece(r, c);
-                if (piece != null) {
-                    drawSinglePiece(g2, frc, piece, r, c);
-                }
-            }
-        }
-    }
-
-    private void drawSinglePiece(Graphics2D g2, FontRenderContext frc, Piece piece, int row, int col) {
-        String symbol = piece.getType().getSymbol();
-        GlyphVector gv = pieceFont.createGlyphVector(frc, symbol);
-        Shape glyphShape = gv.getOutline();
-        Rectangle2D bounds = glyphShape.getBounds2D();
-
-        double tileCenterX = MARGIN + col * TILE_SIZE + TILE_SIZE / 2.0;
-        double tileCenterY = MARGIN + row * TILE_SIZE + TILE_SIZE / 2.0;
-        double dx = tileCenterX - bounds.getCenterX();
-        double dy = tileCenterY - bounds.getCenterY();
-
-        Shape centeredShape = AffineTransform.getTranslateInstance(dx, dy).createTransformedShape(glyphShape);
-        Shape shadowShape = AffineTransform.getTranslateInstance(2.0, 2.5).createTransformedShape(centeredShape);
-
-        g2.setColor(PIECE_SHADOW);
-        g2.fill(shadowShape);
-
-        if (piece.getColor() == PieceColor.WHITE) {
-            g2.setColor(WHITE_PIECE_FILL);
-            g2.fill(centeredShape);
-            g2.setColor(WHITE_PIECE_OUTLINE);
-            g2.setStroke(new BasicStroke(2.1f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-            g2.draw(centeredShape);
-        } else {
-            g2.setColor(BLACK_PIECE_FILL);
-            g2.fill(centeredShape);
-            g2.setColor(BLACK_PIECE_OUTLINE);
-            g2.setStroke(new BasicStroke(1.4f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-            g2.draw(centeredShape);
-        }
     }
 }
